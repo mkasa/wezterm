@@ -1110,6 +1110,7 @@ unsafe fn wm_ncdestroy(
     _wparam: WPARAM,
     _lparam: LPARAM,
 ) -> Option<LRESULT> {
+    super::uia::disconnect(hwnd);
     let raw = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as LPVOID;
     if !raw.is_null() {
         let inner = take_rc_from_pointer(raw);
@@ -1592,6 +1593,7 @@ unsafe fn wm_set_focus(
         .borrow_mut()
         .events
         .dispatch(WindowEvent::FocusChanged(true));
+    super::uia::notify_focused(hwnd);
     None
 }
 
@@ -2506,6 +2508,30 @@ unsafe fn translate_message(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARA
     });
 }
 
+/// Returns true if the input message currently being processed was
+/// synthesized by a program (eg: via SendInput) rather than produced
+/// by a hardware device.
+/// This is only meaningful while handling an input message.
+unsafe fn is_synthesized_input() -> bool {
+    #[repr(C)]
+    struct InputMessageSource {
+        device_type: u32,
+        origin_id: u32,
+    }
+    const IMO_INJECTED: u32 = 2;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetCurrentInputMessageSource(source: *mut InputMessageSource) -> BOOL;
+    }
+
+    let mut source = InputMessageSource {
+        device_type: 0,
+        origin_id: 0,
+    };
+    GetCurrentInputMessageSource(&mut source) != 0 && source.origin_id == IMO_INJECTED
+}
+
 unsafe fn key(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
     let inner = rc_from_hwnd(hwnd)?;
     let mut inner = inner.borrow_mut();
@@ -2638,6 +2664,35 @@ unsafe fn key(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) -> Option<L
     }
     if keys[VK_NUMLOCK as usize] & 1 != 0 {
         leds |= KeyboardLedStatus::NUM_LOCK;
+    }
+
+    // Programs that insert text on the user's behalf (dictation tools,
+    // for example) commonly put the text on the clipboard and then
+    // synthesize Ctrl-V.  In a terminal, Ctrl-V belongs to the running
+    // program, so by default that arrives as a literal ^V.  When enabled,
+    // recognize the synthesized keypress and present it as the Paste key,
+    // leaving a Ctrl-V typed on a real keyboard untouched.
+    if inner.config.treat_synthesized_ctrl_v_as_paste
+        && (msg == WM_KEYDOWN || msg == WM_KEYUP)
+        && wparam == 'V' as WPARAM
+        && modifiers.contains(Modifiers::CTRL)
+        && !modifiers.intersects(Modifiers::SHIFT | Modifiers::ALT | Modifiers::SUPER)
+        && is_synthesized_input()
+    {
+        log::trace!("synthesized Ctrl-V; treating as Paste");
+        if !releasing {
+            let key = KeyEvent {
+                key: KeyCode::Paste,
+                modifiers: Modifiers::NONE,
+                leds,
+                repeat_count: 1,
+                key_is_down: true,
+                win32_uni_char: None,
+                raw: None,
+            };
+            inner.events.dispatch(WindowEvent::KeyEvent(key));
+        }
+        return Some(0);
     }
 
     let handled_raw = Handled::new();
@@ -2955,6 +3010,7 @@ unsafe fn do_wnd_proc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) -> 
         WM_WINDOWPOSCHANGED => wm_windowposchanged(hwnd, msg, wparam, lparam),
         WM_SETFOCUS => wm_set_focus(hwnd, msg, wparam, lparam),
         WM_KILLFOCUS => wm_kill_focus(hwnd, msg, wparam, lparam),
+        WM_GETOBJECT => super::uia::wm_getobject(hwnd, wparam, lparam),
         WM_DEADCHAR | WM_KEYDOWN | WM_KEYUP | WM_SYSCHAR | WM_CHAR | WM_IME_CHAR | WM_SYSKEYUP
         | WM_SYSKEYDOWN => key(hwnd, msg, wparam, lparam),
         WM_SIZING => {

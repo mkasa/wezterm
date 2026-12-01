@@ -65,6 +65,17 @@ windows = { workspace=true, features = [
     "UI_ViewManagement",
     "Win32_Devices_Display",
 ]}
+# The UI Automation provider needs COM class support that the older
+# workspace `windows` crate doesn't offer
+windows_058 = { package = "windows", version = "0.58", features = [
+    "implement",
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+]}
+windows-core = "0.58"
 winreg.workspace = true
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]

@@ -470,6 +470,12 @@ pub struct Config {
     #[dynamic(default)]
     pub treat_left_ctrlalt_as_altgr: bool,
 
+    /// Windows only: if true, a Ctrl-V keypress that was synthesized by
+    /// another program, rather than typed on a keyboard, is treated as
+    /// the `Paste` key.
+    #[dynamic(default)]
+    pub treat_synthesized_ctrl_v_as_paste: bool,
+
     /// If true, the `Backspace` and `Delete` keys generate `Delete` and `Backspace`
     /// keypresses, respectively, rather than their normal keycodes.
     /// On macOS the default for this is true because its Backspace key
