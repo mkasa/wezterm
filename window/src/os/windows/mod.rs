@@ -9,6 +9,7 @@ pub mod window;
 pub use self::window::*;
 pub use connection::*;
 pub use event::*;
+pub use uia::{AccessibleText, AccessibleTextSource};
 
 /// Convert a rust string to a windows wide string
 pub fn wide_string(s: &str) -> Vec<u16> {

@@ -411,6 +411,12 @@ fn get_primary_monitor_dpi() -> u32 {
 }
 
 impl Window {
+    /// Sets the function that supplies this window's text to
+    /// accessibility clients such as screen readers and dictation tools.
+    pub fn set_accessible_text_source(&self, source: AccessibleTextSource) {
+        super::uia::set_text_source(self.0 .0, source);
+    }
+
     fn create_window(
         config: ConfigHandle,
         class_name: &str,

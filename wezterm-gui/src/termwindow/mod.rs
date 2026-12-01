@@ -69,6 +69,8 @@ use wezterm_term::color::ColorPalette;
 use wezterm_term::input::LastMouseClick;
 use wezterm_term::{Alert, Progress, StableRowIndex, TerminalConfiguration, TerminalSize};
 
+#[cfg(windows)]
+mod accessibility;
 pub mod background;
 pub mod box_model;
 pub mod charselect;
@@ -836,6 +838,15 @@ impl TermWindow {
         )
         .await?;
         tw.borrow_mut().window.replace(window.clone());
+
+        #[cfg(windows)]
+        {
+            let mux_window_id = Arc::clone(&tw.borrow().mux_window_id_for_subscriptions);
+            window.set_accessible_text_source(Arc::new(move || {
+                let mux_window_id = *mux_window_id.lock().unwrap();
+                accessibility::text_for_window(mux_window_id)
+            }));
+        }
 
         Self::apply_icon(&window)?;
 
