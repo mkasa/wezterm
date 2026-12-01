@@ -1,12 +1,17 @@
 name: mkasa-windows-release
 
-# Fork-only workflow: builds the Windows release binaries for this branch
-# and publishes them as a prerelease on the fork.
+# Fork-only workflow: builds the Windows release binaries.
+#
+# Pushing a tag named mkasa-X.Y.Z publishes the build as release X.Y.Z on
+# the fork.  A push to the branch only builds and packages, as a check; the
+# result is kept as a workflow artifact and nothing is released.
 
 on:
   push:
     branches:
       - kitty-shm-wsl-fallback
+    tags:
+      - "mkasa-[0-9]+.[0-9]+.[0-9]+"
   workflow_dispatch:
 
 permissions:
@@ -29,6 +34,17 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           target: "x86_64-pc-windows-msvc"
+      - name: "Set the version from the tag"
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          # The binaries report the full tag name.  It must not look older
+          # than an upstream release to the built-in update check, which
+          # compares version strings; "mkasa-..." sorts after upstream's
+          # date based versions, whereas a bare "1.2.3" would not.
+          echo "$GITHUB_REF_NAME" > .tag
+          # The package and installer are named for the bare X.Y.Z
+          echo "TAG_NAME=${GITHUB_REF_NAME#mkasa-}" >> "$GITHUB_ENV"
       - name: "Build (Release mode)"
         shell: cmd
         run: |
@@ -44,16 +60,17 @@ jobs:
           path: |
             WezTerm-*.zip
             WezTerm-*.exe
-      - name: "Publish prerelease"
+      - name: "Publish release"
+        if: github.ref_type == 'tag'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="mkasa-$(git -c core.abbrev=8 show -s --format=%cd-%h --date=format:%Y%m%d-%H%M%S)"
-          gh release create "$tag" \
+          gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
+            --verify-tag \
             --prerelease \
-            --title "WezTerm Windows build ($GITHUB_REF_NAME @ ${GITHUB_SHA::8})" \
-            --notes "Unofficial test build of branch \`$GITHUB_REF_NAME\`: kitty graphics unicode placeholders (wezterm/wezterm#7924) plus the WSL2 /dev/shm fallback for t=s." \
+            --title "WezTerm Windows build $TAG_NAME" \
+            --notes "Unofficial build of mkasa/wezterm at ${GITHUB_SHA::8}." \
+            --generate-notes \
             WezTerm-*.zip WezTerm-*.exe
