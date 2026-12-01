@@ -1788,9 +1788,7 @@ impl KeyEvent {
         };
 
         let is_legacy_key = match &self.key {
-            Char(c) => {
-                c.is_ascii_alphanumeric() || c.is_ascii_punctuation() || is_shifted_text(*c)
-            }
+            Char(c) => c.is_ascii_alphanumeric() || c.is_ascii_punctuation() || is_shifted_text(*c),
             _ => false,
         };
 
