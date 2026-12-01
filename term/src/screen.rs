@@ -409,6 +409,32 @@ impl Screen {
         line.set_cell(x, cell.clone(), seqno);
     }
 
+    /// Attach an image fragment to the cell at (x, y), keeping the cell's
+    /// text. Unlike `set_cell`, this mutates the attributes in place:
+    /// re-setting a cell runs the wide-character invalidation, which would
+    /// blank out a double-width character whose cells an image covers.
+    pub fn attach_image_to_cell(
+        &mut self,
+        x: usize,
+        y: VisibleRowIndex,
+        image: Box<wezterm_cell::image::ImageCell>,
+        replace: bool,
+        seqno: SequenceNo,
+    ) {
+        let line_idx = self.phys_row(y);
+        let line = self.line_mut(line_idx);
+        if line.len() <= x {
+            line.resize(x + 1, seqno);
+        }
+        line.update_last_change_seqno(seqno);
+        let attrs = line.cells_mut_for_attr_changes_only()[x].attrs_mut();
+        if replace {
+            attrs.set_image(image);
+        } else {
+            attrs.attach_image(image);
+        }
+    }
+
     pub fn set_cell_grapheme(
         &mut self,
         x: usize,

@@ -248,3 +248,22 @@ fn kitty_frame_edit_keeps_the_stored_hash_current() {
 
     assert_ne!(edited_hash, transmitted_hash);
 }
+
+/// A Kitty placement over existing text attaches an image fragment to each
+/// covered cell; it must not erase double-width characters underneath.
+/// Re-setting the covered cells (instead of attaching in place) ran the
+/// wide-character invalidation, which blanked every CJK character the image
+/// covered while leaving ASCII intact.
+#[test]
+fn kitty_image_keeps_double_width_text_under_it() {
+    let mut term = TestTerm::new(3, 10, 0);
+    term.print("a漢字b".as_bytes());
+    term.print(b"\x1b[1;1H");
+    // 6 columns x 1 row over the text, cursor not moved (C=1)
+    let seq = format!(
+        "\x1b_Ga=T,t=d,f=100,c=6,r=1,C=1,z=1;{}\x1b\\",
+        TINY_PNG_BASE64
+    );
+    term.print(seq.as_bytes());
+    assert_visible_contents(&term, file!(), line!(), &["a漢字b", "", ""]);
+}
