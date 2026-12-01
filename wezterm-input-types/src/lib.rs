@@ -1771,8 +1771,26 @@ impl KeyEvent {
                 ""
             };
 
+        // Text outside of ASCII that arrives with only SHIFT held is still
+        // just text: an IME can commit a character such as `？` or `（`
+        // while the shift key that was used to type it is still down, and
+        // non-latin layouts produce their capitals this way.
+        // Encoding it as a key with a shift modifier loses the text in
+        // applications that don't expect it.
+        let is_shifted_text = |c: char| {
+            !c.is_ascii()
+                && !c.is_control()
+                && self.modifiers.contains(Modifiers::SHIFT)
+                && !self
+                    .modifiers
+                    .intersects(Modifiers::CTRL | Modifiers::ALT | Modifiers::SUPER)
+                && !flags.contains(KittyKeyboardFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES)
+        };
+
         let is_legacy_key = match &self.key {
-            Char(c) => c.is_ascii_alphanumeric() || c.is_ascii_punctuation(),
+            Char(c) => {
+                c.is_ascii_alphanumeric() || c.is_ascii_punctuation() || is_shifted_text(*c)
+            }
             _ => false,
         };
 
@@ -3212,6 +3230,55 @@ mod test {
             }
             .encode_kitty(flags),
             "\u{1b}[102;14u".to_string()
+        );
+    }
+
+    /// An IME can commit a full width character while the shift key used
+    /// to type it is still held.  That must arrive as text.
+    #[test]
+    fn encode_shifted_non_ascii_text() {
+        fn encode(c: char, modifiers: Modifiers, flags: KittyKeyboardFlags) -> String {
+            KeyEvent {
+                key: KeyCode::Char(c),
+                modifiers,
+                leds: KeyboardLedStatus::empty(),
+                repeat_count: 1,
+                key_is_down: true,
+                raw: None,
+                #[cfg(windows)]
+                win32_uni_char: None,
+            }
+            .encode_kitty(flags)
+        }
+
+        let flags = KittyKeyboardFlags::DISAMBIGUATE_ESCAPE_CODES;
+        for c in ['\u{ff1f}', '\u{ff08}', '\u{ff09}', '\u{3042}', '\u{0424}'] {
+            assert_eq!(encode(c, Modifiers::NONE, flags), c.to_string());
+            assert_eq!(encode(c, Modifiers::SHIFT, flags), c.to_string());
+            assert_eq!(
+                encode(c, Modifiers::SHIFT, KittyKeyboardFlags::NONE),
+                c.to_string()
+            );
+        }
+
+        // Other modifiers still make it a key press rather than text
+        assert_eq!(
+            encode('\u{ff1f}', Modifiers::SHIFT | Modifiers::CTRL, flags),
+            "\x1b[65311;6u".to_string()
+        );
+        assert_eq!(
+            encode('\u{ff1f}', Modifiers::SHIFT | Modifiers::ALT, flags),
+            "\x1b[65311;4u".to_string()
+        );
+
+        // As does asking for every key to be reported as an escape code
+        assert_eq!(
+            encode(
+                '\u{ff1f}',
+                Modifiers::SHIFT,
+                flags | KittyKeyboardFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES
+            ),
+            "\x1b[65311;2u".to_string()
         );
     }
 
