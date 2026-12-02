@@ -1715,6 +1715,19 @@ impl KeyEvent {
             return String::new();
         }
 
+        // Text committed by an IME isn't a key press; it is sent as the text
+        // itself whatever the flags, which is also how the GUI sends committed
+        // text of more than one character.  Without this a single character
+        // committed on its own, such as the `。` that ends a sentence, matched
+        // none of the cases below and was dropped.
+        if let Composed(text) = &self.key {
+            return if self.key_is_down {
+                text.clone()
+            } else {
+                String::new()
+            };
+        }
+
         if self.modifiers.is_empty()
             && !flags.contains(KittyKeyboardFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES)
             && self.key_is_down
@@ -3278,6 +3291,50 @@ mod test {
             ),
             "\x1b[65311;2u".to_string()
         );
+    }
+
+    /// Text committed by an IME arrives as `Composed`.  When it is a single
+    /// character the GUI hands it to the kitty encoder, which must pass it
+    /// through as text rather than drop it.
+    #[test]
+    fn encode_composed_text() {
+        fn encode(text: &str, key_is_down: bool, flags: KittyKeyboardFlags) -> String {
+            KeyEvent {
+                key: KeyCode::Composed(text.to_string()),
+                modifiers: Modifiers::NONE,
+                leds: KeyboardLedStatus::empty(),
+                repeat_count: 1,
+                key_is_down,
+                raw: None,
+                #[cfg(windows)]
+                win32_uni_char: None,
+            }
+            .encode_kitty(flags)
+        }
+
+        let all_flags = KittyKeyboardFlags::DISAMBIGUATE_ESCAPE_CODES
+            | KittyKeyboardFlags::REPORT_EVENT_TYPES
+            | KittyKeyboardFlags::REPORT_ALTERNATE_KEYS
+            | KittyKeyboardFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES
+            | KittyKeyboardFlags::REPORT_ASSOCIATED_TEXT;
+
+        for flags in [
+            KittyKeyboardFlags::NONE,
+            KittyKeyboardFlags::DISAMBIGUATE_ESCAPE_CODES,
+            KittyKeyboardFlags::DISAMBIGUATE_ESCAPE_CODES | KittyKeyboardFlags::REPORT_EVENT_TYPES,
+            all_flags,
+        ] {
+            // `。` committed on its own, as happens at the end of a sentence
+            assert_eq!(encode("\u{3002}", true, flags), "\u{3002}");
+            assert_eq!(encode("\u{6728}", true, flags), "\u{6728}");
+            assert_eq!(encode("a", true, flags), "a");
+            assert_eq!(
+                encode("\u{65e5}\u{672c}\u{8a9e}", true, flags),
+                "\u{65e5}\u{672c}\u{8a9e}"
+            );
+            // Committed text has no key release
+            assert_eq!(encode("\u{3002}", false, flags), "");
+        }
     }
 
     /// ESC with DISAMBIGUATE_ESCAPE_CODES must produce \x1b[27;1u, not a raw \x1b.
